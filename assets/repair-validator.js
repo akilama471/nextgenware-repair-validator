@@ -4,7 +4,21 @@
 	var cfg = window.NexErp365RV || {};
 	var i18n = cfg.i18n || {};
 
-	function resolveStatusMeta(statusText) {
+	function resolveStatusMeta(statusText, stageText) {
+		var stage = (stageText || '').toLowerCase().trim();
+		if (stage === 'ready') {
+			return { step: 4, tone: 'ready' };
+		}
+		if (stage === 'repairing') {
+			return { step: 3, tone: 'repairing' };
+		}
+		if (stage === 'inspecting') {
+			return { step: 2, tone: 'inspecting' };
+		}
+		if (stage === 'received' || stage === 'recived') {
+			return { step: 1, tone: 'received' };
+		}
+
 		var s = (statusText || '').toLowerCase();
 
 		if (s.indexOf('cancel') !== -1 || s.indexOf('reject') !== -1 || s.indexOf('unrepair') !== -1) {
@@ -22,8 +36,8 @@
 		return { step: 1, tone: 'received' };
 	}
 
-	function updateProgress(statusText) {
-		var meta = resolveStatusMeta(statusText);
+	function updateProgress(statusText, stageText) {
+		var meta = resolveStatusMeta(statusText, stageText);
 		var badge = document.getElementById('resStatusBadge');
 		var trackerWrap = document.getElementById('smTrackerWrap');
 
@@ -186,13 +200,13 @@
 				if (result.ok && result.data) {
 					document.getElementById('resJobNo').textContent = result.data.job_id;
 					document.getElementById('resStatusBadge').textContent = result.data.status;
-					updateProgress(result.data.status);
+					updateProgress(result.data.status, result.data.stage || '');
 					renderDetails(result.data);
 					if (card) {
 						card.style.display = 'block';
 					}
 				} else {
-					showError(result.message || i18n.notFound || 'Not found.');
+					showError(result.message || i18n.notFound || 'Repair job not found');
 				}
 			})
 			.catch(function () {

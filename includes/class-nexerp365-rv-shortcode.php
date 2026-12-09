@@ -61,7 +61,7 @@ class NexErp365_RV_Shortcode {
 				'qrEnabled' => (bool) NexErp365_RV_Settings::get_option( 'nexerp365_enable_qr_scanner' ),
 				'i18n'      => [
 					'emptyJob'       => __( 'කරුණාකර Job Number එක ඇතුළත් කරන්න.', 'nexerp365-repair-validator' ),
-					'notFound'       => __( 'දත්ත හමු නොවීය.', 'nexerp365-repair-validator' ),
+					'notFound'       => __( 'Repair job not found', 'nexerp365-repair-validator' ),
 					'networkError'   => __( 'Server සමඟ සම්බන්ධ වීමට නොහැකි විය.', 'nexerp365-repair-validator' ),
 					'tracking'       => __( 'Checking...', 'nexerp365-repair-validator' ),
 					'trackBtn'       => __( 'Track Status', 'nexerp365-repair-validator' ),

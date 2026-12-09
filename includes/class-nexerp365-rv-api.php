@@ -201,12 +201,14 @@ class NexErp365_RV_API {
 			);
 
 			if ( '' !== $sample_job_id && is_array( $decoded ) ) {
-				$parsed = self::normalize_erp_payload( $sample_job_id, $decoded );
-				if ( '' !== $parsed['status'] ) {
-					$msg .= ' ' . sprintf(
+				$parsed = self::apply_status_mapping( self::normalize_erp_payload( $sample_job_id, $decoded ) );
+				if ( '' !== $parsed['status'] || null !== $parsed['status_id'] ) {
+					$id_note = null !== $parsed['status_id'] ? ' (ID: ' . $parsed['status_id'] . ( '' !== $parsed['stage'] ? ', Stage: ' . $parsed['stage'] : '' ) . ')' : '';
+					$msg    .= ' ' . sprintf(
 						/* translators: %s: parsed repair status */
-						__( 'Parsed status: "%s".', 'nexerp365-repair-validator' ),
-						$parsed['status']
+						__( 'Resolved status: "%s"%s.', 'nexerp365-repair-validator' ),
+						$parsed['status'],
+						$id_note
 					);
 				} else {
 					$msg .= ' ' . __( 'Connected, but no "status" field was found in the JSON response.', 'nexerp365-repair-validator' );
@@ -258,7 +260,8 @@ class NexErp365_RV_API {
 
 		if ( $cache_ttl > 0 ) {
 			$cached = get_transient( $cache_key );
-			if ( is_array( $cached ) && ! empty( $cached['status'] ) ) {
+			if ( is_array( $cached ) && ( ! empty( $cached['status'] ) || null !== ( $cached['status_id'] ?? null ) ) ) {
+				$cached           = self::apply_status_mapping( $cached );
 				$cached['cached'] = true;
 				return $cached;
 			}
@@ -276,7 +279,7 @@ class NexErp365_RV_API {
 		if ( is_wp_error( $response ) ) {
 			return new WP_Error(
 				'erp_unreachable',
-				__( 'සම්බන්ධතාවයේ දෝෂයක්. අන්තර්ජාල සම්බන්ධතාවය පරීක්ෂා කරන්න.', 'nexerp365-repair-validator' ),
+				__( 'Repair job not found', 'nexerp365-repair-validator' ),
 				[ 'status' => 502 ]
 			);
 		}
@@ -284,40 +287,20 @@ class NexErp365_RV_API {
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		$body = json_decode( wp_remote_retrieve_body( $response ), true );
 
-		if ( 429 === $code ) {
+		if ( in_array( $code, [ 401, 403, 404, 422, 429, 500 ], true ) || $code >= 400 || ! is_array( $body ) ) {
 			return new WP_Error(
-				'erp_rate_limited',
-				__( 'ඉල්ලීම් ප්‍රමාණය වැඩියි. කරුණාකර විනාඩියකින් නැවත උත්සාහ කරන්න.', 'nexerp365-repair-validator' ),
-				[ 'status' => 429 ]
-			);
-		}
-
-		if ( 422 === $code || 404 === $code ) {
-			return new WP_Error(
-				'job_not_found',
-				__( 'ඇතුළත් කළ Job Number එක අසංගතයි හෝ සොයාගත නොහැකි විය. Receipt එක පරීක්ෂා කර නැවත උත්සාහ කරන්න.', 'nexerp365-repair-validator' ),
-				[ 'status' => $code ]
-			);
-		}
-
-		if ( $code >= 400 || ! is_array( $body ) ) {
-			$err_msg = ( is_array( $body ) && ! empty( $body['message'] ) )
-				? sanitize_text_field( (string) $body['message'] )
-				: __( 'තාක්ෂණික දෝෂයක් සිදුවී ඇත.', 'nexerp365-repair-validator' );
-
-			return new WP_Error(
-				'erp_error',
-				$err_msg,
-				[ 'status' => $code >= 400 ? $code : 502 ]
+				'repair_job_not_found',
+				__( 'Repair job not found', 'nexerp365-repair-validator' ),
+				[ 'status' => 404 ]
 			);
 		}
 
 		$payload = self::normalize_erp_payload( $job_id, $body );
 
-		if ( '' === $payload['status'] ) {
+		if ( '' === $payload['status'] && null === $payload['status_id'] ) {
 			return new WP_Error(
-				'status_missing',
-				__( 'Repair status හමු නොවීය.', 'nexerp365-repair-validator' ),
+				'repair_job_not_found',
+				__( 'Repair job not found', 'nexerp365-repair-validator' ),
 				[ 'status' => 404 ]
 			);
 		}
@@ -326,7 +309,35 @@ class NexErp365_RV_API {
 			set_transient( $cache_key, $payload, $cache_ttl );
 		}
 
+		$payload           = self::apply_status_mapping( $payload );
 		$payload['cached'] = false;
+		return $payload;
+	}
+
+	/**
+	 * Apply Admin Status Mapping (Label & Stage) to a normalized payload.
+	 *
+	 * @param array $payload Normalized ERP payload.
+	 * @return array
+	 */
+	public static function apply_status_mapping( array $payload ) {
+		$status_id = isset( $payload['status_id'] ) ? $payload['status_id'] : null;
+		if ( null !== $status_id && class_exists( 'NexErp365_RV_Settings' ) ) {
+			$mappings = NexErp365_RV_Settings::get_status_mappings();
+			if ( isset( $mappings[ $status_id ] ) ) {
+				$payload['status'] = $mappings[ $status_id ]['label'];
+				$payload['stage']  = $mappings[ $status_id ]['stage'];
+				return $payload;
+			}
+		}
+
+		if ( '' === $payload['status'] && null !== $status_id ) {
+			$payload['status'] = (string) $status_id;
+		}
+		if ( ! isset( $payload['stage'] ) ) {
+			$payload['stage'] = '';
+		}
+
 		return $payload;
 	}
 
@@ -343,7 +354,14 @@ class NexErp365_RV_API {
 			: $body;
 
 		$resolved_job   = self::pick_first_field( $source, [ 'job_number', 'job number', 'job_id' ] );
-		$status         = self::pick_first_field( $source, [ 'current_status', 'current status', 'status', 'repair_status', 'job_status' ] );
+		$status_id      = null;
+		if ( isset( $source['current_status_id'] ) && is_numeric( $source['current_status_id'] ) ) {
+			$status_id = (int) $source['current_status_id'];
+		} elseif ( isset( $source['status_id'] ) && is_numeric( $source['status_id'] ) ) {
+			$status_id = (int) $source['status_id'];
+		}
+
+		$status         = self::pick_first_field( $source, [ 'current_status_label', 'current_status', 'current status', 'status', 'repair_status', 'job_status' ] );
 		$device         = self::pick_first_field( $source, [ 'device', 'device_model', 'model', 'item', 'product' ] );
 		$customer       = self::pick_first_field( $source, [ 'customer_name', 'customer', 'client_name' ] );
 		$notes          = self::pick_first_field( $source, [ 'notes', 'remarks', 'description', 'issue', 'fault' ] );
@@ -353,7 +371,9 @@ class NexErp365_RV_API {
 
 		return [
 			'job_id'         => '' !== $resolved_job ? $resolved_job : $job_id,
+			'status_id'      => $status_id,
 			'status'         => $status,
+			'stage'          => '',
 			'device'         => $device,
 			'customer'       => $customer,
 			'notes'          => $notes,

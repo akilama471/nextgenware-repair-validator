@@ -21,6 +21,7 @@ $options = [
 	'nexerp365_whatsapp',
 	'nexerp365_store_location',
 	'nexerp365_enable_qr_scanner',
+	'nexerp365_status_mappings',
 ];
 
 foreach ( $options as $option ) {
