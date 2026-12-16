@@ -72,10 +72,16 @@ class NexErp365_RV_Settings {
 		if ( defined( 'NEXERP365_RV_BASENAME' ) ) {
 			add_filter( 'plugin_action_links_' . NEXERP365_RV_BASENAME, [ __CLASS__, 'add_plugin_action_links' ] );
 		}
+
+		if ( ! defined( 'NEXTGENWARE_PLUGINS_TAB_REGISTERED' ) ) {
+			define( 'NEXTGENWARE_PLUGINS_TAB_REGISTERED', true );
+			add_filter( 'views_plugins', [ __CLASS__, 'add_nextgenware_plugins_tab' ] );
+			add_action( 'pre_current_active_plugins', [ __CLASS__, 'filter_nextgenware_plugins_list' ] );
+		}
 	}
 
 	/**
-	 * Add "Dashboard" action link to the left of "Deactivate" on the Plugins page.
+	 * Add "Dashboard" link (left of Deactivate) and social icon links (right of Deactivate) on Plugins page.
 	 *
 	 * @param array $actions Existing plugin action links.
 	 * @return array
@@ -84,48 +90,127 @@ class NexErp365_RV_Settings {
 		$dashboard_url  = admin_url( 'admin.php?page=' . self::SUBMENU_SLUG );
 		$dashboard_link = '<a href="' . esc_url( $dashboard_url ) . '">' . esc_html__( 'Dashboard', 'nexerp365-repair-validator' ) . '</a>';
 
-		return array_merge( [ 'dashboard' => $dashboard_link ], $actions );
+		$icon_style   = 'display:inline-flex;align-items:center;vertical-align:middle;text-decoration:none;';
+		$social_links = [
+			'ngw_web'    => '<a href="' . esc_url( 'https://akilama471.github.io' ) . '" target="_blank" rel="noopener noreferrer" title="' . esc_attr__( 'Website', 'nexerp365-repair-validator' ) . '" aria-label="' . esc_attr__( 'Website', 'nexerp365-repair-validator' ) . '" style="' . esc_attr( $icon_style ) . '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></a>',
+			'ngw_github' => '<a href="' . esc_url( 'https://github.com/akilama471' ) . '" target="_blank" rel="noopener noreferrer" title="' . esc_attr__( 'GitHub', 'nexerp365-repair-validator' ) . '" aria-label="' . esc_attr__( 'GitHub', 'nexerp365-repair-validator' ) . '" style="' . esc_attr( $icon_style ) . '"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a>',
+		];
+
+		return array_merge( [ 'dashboard' => $dashboard_link ], $actions, $social_links );
+	}
+
+	/**
+	 * Add "Nextgenware" custom tab to the Plugins screen using views_plugins.
+	 *
+	 * @param array $views Existing plugin list views.
+	 * @return array
+	 */
+	public static function add_nextgenware_plugins_tab( $views ) {
+		if ( isset( $views['nextgenware'] ) ) {
+			return $views;
+		}
+
+		$all_plugins = function_exists( 'get_plugins' ) ? get_plugins() : [];
+		$count       = 0;
+
+		foreach ( $all_plugins as $plugin_file => $plugin_data ) {
+			if ( self::is_nextgenware_plugin( $plugin_file, $plugin_data ) ) {
+				++$count;
+			}
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$current = isset( $_GET['plugin_status'] ) && 'nextgenware' === sanitize_key( wp_unslash( $_GET['plugin_status'] ) );
+		$class   = $current ? ' class="current" aria-current="page"' : '';
+		$url     = admin_url( 'plugins.php?plugin_status=nextgenware' );
+
+		$views['nextgenware'] = sprintf(
+			'<a href="%s"%s>%s <span class="count">(%d)</span></a>',
+			esc_url( $url ),
+			$class,
+			esc_html__( 'Nextgenware', 'nexerp365-repair-validator' ),
+			$count
+		);
+
+		return $views;
+	}
+
+	/**
+	 * Filter the Plugins list table when the "Nextgenware" tab is active.
+	 */
+	public static function filter_nextgenware_plugins_list() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! isset( $_GET['plugin_status'] ) || 'nextgenware' !== sanitize_key( wp_unslash( $_GET['plugin_status'] ) ) ) {
+			return;
+		}
+
+		global $wp_list_table;
+		if ( ! is_object( $wp_list_table ) || empty( $wp_list_table->items ) || ! is_array( $wp_list_table->items ) ) {
+			return;
+		}
+
+		$wp_list_table->items = array_filter(
+			$wp_list_table->items,
+			function ( $plugin_data, $plugin_file ) {
+				return self::is_nextgenware_plugin( $plugin_file, $plugin_data );
+			},
+			ARRAY_FILTER_USE_BOTH
+		);
+	}
+
+	/**
+	 * Check whether a plugin belongs to Nextgenware / Akila Madhushanka.
+	 *
+	 * @param string $plugin_file Plugin basename.
+	 * @param array  $plugin_data Plugin header data.
+	 * @return bool
+	 */
+	private static function is_nextgenware_plugin( $plugin_file, $plugin_data ) {
+		if ( defined( 'NEXERP365_RV_BASENAME' ) && NEXERP365_RV_BASENAME === $plugin_file ) {
+			return true;
+		}
+
+		$haystack = strtolower(
+			(string) ( $plugin_data['Author'] ?? '' ) . ' ' .
+			(string) ( $plugin_data['AuthorURI'] ?? '' ) . ' ' .
+			(string) ( $plugin_data['PluginURI'] ?? '' )
+		);
+
+		return false !== strpos( $haystack, 'nextgenware' ) || false !== strpos( $haystack, 'akilama471' );
 	}
 
 	/**
 	 * Register "Nextgenware" top-level menu (if missing) and "Repair Validator" submenu.
 	 */
-	public static function register_menu() {
-		global $menu;
+	public static function register_menu(): void {
 		$parent_slug = self::MENU_SLUG;
-		$menu_exists = false;
+		$is_new_menu = empty( menu_page_url( $parent_slug, false ) );
 
-		if ( is_array( $menu ) ) {
-			foreach ( $menu as $item ) {
-				if ( isset( $item[2] ) && $item[2] === $parent_slug ) {
-					$menu_exists = true;
-					break;
-				}
-			}
-		}
+		if ( $is_new_menu ) {
+			$svg_icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M4.5 16V4h2.6l5.8 8.1V4h2.6v12h-2.6L7.1 7.9V16H4.5z" fill="#2271b1"/></svg>';
+			$icon_url = 'data:image/svg+xml;base64,' . base64_encode( $svg_icon ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 
-		if ( ! $menu_exists ) {
 			add_menu_page(
-				'Nextgenware',
-				'Nextgenware',
+				__( 'Nextgenware', 'nexerp365-repair-validator' ),
+				__( 'Nextgenware', 'nexerp365-repair-validator' ),
 				'manage_options',
 				$parent_slug,
 				[ __CLASS__, 'render_page' ],
-				'dashicons-admin-tools',
+				$icon_url,
 				58
 			);
 		}
 
 		add_submenu_page(
 			$parent_slug,
-			__( 'NexErp365 Repair Validator', 'nexerp365-repair-validator' ),
+			__( 'Repair Validator', 'nexerp365-repair-validator' ),
 			__( 'Repair Validator', 'nexerp365-repair-validator' ),
 			'manage_options',
 			self::SUBMENU_SLUG,
 			[ __CLASS__, 'render_page' ]
 		);
 
-		if ( ! $menu_exists ) {
+		if ( $is_new_menu ) {
 			remove_submenu_page( $parent_slug, $parent_slug );
 		}
 	}
@@ -494,6 +579,7 @@ class NexErp365_RV_Settings {
 				<button type="button" class="nav-tab nav-tab-active" data-tab="api" role="tab" aria-selected="true"><?php esc_html_e( 'Api', 'nexerp365-repair-validator' ); ?></button>
 				<button type="button" class="nav-tab" data-tab="ui" role="tab" aria-selected="false"><?php esc_html_e( 'UI', 'nexerp365-repair-validator' ); ?></button>
 				<button type="button" class="nav-tab" data-tab="status" role="tab" aria-selected="false"><?php esc_html_e( 'Status', 'nexerp365-repair-validator' ); ?></button>
+				<button type="button" class="nav-tab" data-tab="about" role="tab" aria-selected="false"><?php esc_html_e( 'About', 'nexerp365-repair-validator' ); ?></button>
 			</nav>
 
 			<div id="nexerp365-admin-notice" class="notice" style="display:none;margin:14px 0 0;"><p></p></div>
@@ -631,14 +717,29 @@ class NexErp365_RV_Settings {
 				</table>
 			</div>
 
-			<hr style="margin-top:28px;" />
-			<h2><?php esc_html_e( 'Developer & Social Links', 'nexerp365-repair-validator' ); ?></h2>
-			<p>
-				Developed by <strong>H.G Akila Madhushanka</strong> &mdash;
-				<a href="https://www.nextgenware.lk" target="_blank" rel="noopener">Website</a> |
-				<a href="https://github.com/akilama471" target="_blank" rel="noopener">GitHub</a> |
-				<a href="https://akilama471.github.io" target="_blank" rel="noopener">Portfolio</a>
-			</p>
+			<div id="nexerp365-tab-about" class="nexerp365-tab-panel" style="display:none;">
+				<div style="max-width:720px;">
+					<h2><?php echo esc_html( sprintf( 'Nextgenware Repair Validator v%s', NEXERP365_RV_VERSION ) ); ?></h2>
+					<p class="description"><?php esc_html_e( 'Free & Open-Source Lightweight ERP Repair Status Tracker with QR Scanner.', 'nexerp365-repair-validator' ); ?></p>
+
+					<table class="widefat striped" style="margin:16px 0;">
+						<tbody>
+							<tr><th><?php esc_html_e( 'Plugin Name', 'nexerp365-repair-validator' ); ?></th><td>Nextgenware Repair Validator</td></tr>
+							<tr><th><?php esc_html_e( 'Version', 'nexerp365-repair-validator' ); ?></th><td><?php echo esc_html( NEXERP365_RV_VERSION ); ?></td></tr>
+							<tr><th><?php esc_html_e( 'Developer', 'nexerp365-repair-validator' ); ?></th><td>H.G Akila Madhushanka</td></tr>
+							<tr><th><?php esc_html_e( 'Portfolio', 'nexerp365-repair-validator' ); ?></th><td><a href="https://akilama471.github.io" target="_blank" rel="noopener noreferrer">akilama471.github.io</a></td></tr>
+							<tr><th><?php esc_html_e( 'GitHub', 'nexerp365-repair-validator' ); ?></th><td><a href="https://github.com/akilama471" target="_blank" rel="noopener noreferrer">https://github.com/akilama471</a></td></tr>
+							<tr><th><?php esc_html_e( 'Email', 'nexerp365-repair-validator' ); ?></th><td><a href="mailto:developer.akila5@gmail.com">developer.akila5@gmail.com</a></td></tr>
+							<tr><th><?php esc_html_e( 'Organization', 'nexerp365-repair-validator' ); ?></th><td>Nextgenware</td></tr>
+							<tr><th><?php esc_html_e( 'Organization Website', 'nexerp365-repair-validator' ); ?></th><td><a href="https://nextgenware.lk" target="_blank" rel="noopener noreferrer">https://nextgenware.lk</a></td></tr>
+							<tr><th><?php esc_html_e( 'License', 'nexerp365-repair-validator' ); ?></th><td>GNU GPLv3</td></tr>
+						</tbody>
+					</table>
+
+					<h3><?php esc_html_e( 'Why This Plugin Was Created', 'nexerp365-repair-validator' ); ?></h3>
+					<p><?php esc_html_e( 'Created to provide a fast, lightweight, 100% free and open-source ERP repair status tracker with QR auto-fill and caching without paid subscriptions or bloat.', 'nexerp365-repair-validator' ); ?></p>
+				</div>
+			</div>
 		</div>
 
 		<style>

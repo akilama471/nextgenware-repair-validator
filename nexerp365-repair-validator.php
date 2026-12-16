@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name:       NexErp365 Repair Validator
+ * Plugin Name:       Nextgenware Repair Validator
  * Plugin URI:        https://github.com/akilama471
  * Description:       Lightweight ERP Repair Status Tracker with QR code auto-fill/auto-submit, in-page QR scanner, caching, and Nextgenware Admin API settings.
  * Version:           1.1.0
@@ -37,15 +37,3 @@ add_action( 'plugins_loaded', function () {
 		NexErp365_RV_Settings::init();
 	}
 } );
-
-/**
- * Add author & social links to the Plugins page row meta.
- */
-add_filter( 'plugin_row_meta', function ( $links, $file ) {
-	if ( plugin_basename( __FILE__ ) === $file ) {
-		$links['ngw_web']    = '<a href="' . esc_url( 'https://www.nextgenware.lk' ) . '" target="_blank" rel="noopener">Nextgenware</a>';
-		$links['ngw_github'] = '<a href="' . esc_url( 'https://github.com/akilama471' ) . '" target="_blank" rel="noopener">GitHub</a>';
-		$links['ngw_port']   = '<a href="' . esc_url( 'https://akilama471.github.io' ) . '" target="_blank" rel="noopener">Portfolio</a>';
-	}
-	return $links;
-}, 10, 2 );
